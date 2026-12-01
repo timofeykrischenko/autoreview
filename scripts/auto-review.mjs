@@ -7,21 +7,14 @@ import { findComment, writeComment } from './lib/gh-comment.mjs'
 import { gatherClaudeStandardsContext, resolveConfig, truncateText } from './lib/jira-context.mjs'
 import { resolveTaskContext } from './lib/task-context.mjs'
 import { claudeEnv } from './lib/claude-env.mjs'
-import { renderInitial, renderUpdate, resolveLanguages, splitTagged, tagLine } from './lib/review-comment.mjs'
+import { renderInitial, renderUpdate, resolveLanguages, splitTagged, splitUpdate } from './lib/review-comment.mjs'
+import { buildPrompt, buildSummaryPrompt, parseNotes } from './lib/review-prompt.mjs'
 
 const CLAUDE_BIN = process.env.CLAUDE_BIN ?? 'claude'
 const PERMISSION_MODE = process.env.CLAUDE_PERMISSION_MODE ?? 'dontAsk'
 const KEEP_FOLDED_SECTIONS = Number(process.env.KEEP_FOLDED_SECTIONS ?? 2)
 
-const CONVENTIONS_LINES = [
-  '- Entry point: CLAUDE.md (full text in prompt below) + Confluence pages linked from it.',
-  '- Task context below may add the Jira or Linear task with its Confluence pages or Google Docs.',
-  '- On conflict, Confluence (and ADRs) override repo docs.',
-  ...(process.env.REVIEW_NOTES ?? '')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean),
-]
+const REVIEW_NOTES = parseNotes(process.env.REVIEW_NOTES ?? '')
 
 function claudeArgs() {
   const args = ['--print', '--no-session-persistence']
@@ -46,98 +39,6 @@ const TIMESTAMP = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
 const LANGUAGES = resolveLanguages(process.env.REVIEW_LANGUAGES || 'ru')
 const PRIMARY_LANGUAGE = LANGUAGES[0]
 const BILINGUAL = LANGUAGES.length > 1
-
-function languageLines(subject) {
-  if (!BILINGUAL) {
-    return [
-      `- Write ${subject} in ${PRIMARY_LANGUAGE.name} (headings, prose, everything). Keep code identifiers, file paths and CLI commands verbatim.`,
-    ]
-  }
-  return [
-    `- Write ${subject} once per language, each version after its own marker line:`,
-    ...LANGUAGES.map((language) => `    ${tagLine('lang', language.code)} followed by the whole text in ${language.name}`),
-    '- Each marker sits alone on its own line, nothing else on it. Start the output with the first marker.',
-    '- All versions report the SAME findings in the SAME order: they are translations of one review, not separate reviews.',
-    '- Keep code identifiers, file paths and CLI commands verbatim in every version.',
-  ]
-}
-
-function standardsContextBlock(standardsContext) {
-  if (!standardsContext) return []
-  return [
-    'Project standards (CLAUDE.md + linked Confluence pages):',
-    '',
-    standardsContext,
-    '',
-    '---',
-    '',
-  ]
-}
-
-function taskContextBlock(taskContext) {
-  if (!taskContext) return []
-  return [
-    'Use the task requirements below to judge whether the PR actually fulfils them.',
-    'Flag missing requirements and acceptance criteria, not just code-level issues.',
-    '',
-    taskContext,
-    '',
-    '---',
-    '',
-  ]
-}
-
-function buildPrompt(previousBody, standardsContext, taskContext) {
-  if (!previousBody) {
-    return [
-      ...standardsContextBlock(standardsContext),
-      ...taskContextBlock(taskContext),
-      `Run \`/review ${PR_NUMBER}\` for repository ${REPO}.`,
-      `Current commit: ${SHORT_SHA}.`,
-      '',
-      'Output requirements:',
-      ...languageLines('the ENTIRE review'),
-      '- Pure markdown. No preamble, no "Here is your review" sentences.',
-      '- Sections: Critical, High, Medium, Minor (omit sections with no findings).',
-      '- Number findings in one sequence across all sections (1, 2, 3...), later iterations refer to these numbers.',
-      '- For each finding: file path, line number when applicable, what is wrong, suggested fix.',
-      '- Focus on correctness, security, performance, and project conventions.',
-      ...CONVENTIONS_LINES,
-      '- Call out requirements from the task context that the PR does not address.',
-    ].join('\n')
-  }
-
-  return [
-    ...standardsContextBlock(standardsContext),
-    ...taskContextBlock(taskContext),
-    `Follow-up review on PR #${PR_NUMBER} in ${REPO} at commit ${SHORT_SHA}.`,
-    '',
-    'PREVIOUS REVIEW (your earlier comments on this PR, full markdown):',
-    '```markdown',
-    previousBody,
-    '```',
-    '',
-    'For THIS iteration:',
-    `1. Run \`gh pr diff ${PR_NUMBER}\` to inspect the current diff.`,
-    '2. For wiki/Confluence/docs findings, re-check the "Project standards" block above (not only the diff); if Confluence matches the repo, mark ✅ FIXED even when the PR diff is unchanged.',
-    '3. In the UPDATE, report a status bullet ONLY for items whose state changed in this commit:',
-    '   - ✅ FIXED — short note on what changed',
-    '   - 🟡 PARTIAL — partial fix, what is missing',
-    '4. An item already marked ✅ FIXED in an earlier section stays fixed: never repeat it. Regressions are the exception — report those as 🆕 New.',
-    '5. List newly introduced issues in the UPDATE under "🆕 New" with file path and line.',
-    '6. Keep the UPDATE under 20 lines. Nothing changed and nothing new? Then a single line saying so is the correct UPDATE.',
-    '7. Write the SUMMARY: the state of the whole PR at this commit, built from the previous review and this iteration.',
-    '   - One line per finding that is still open, PARTIAL included: severity, finding number, short title, file path.',
-    '   - One more line for task requirements from the task context that the PR still does not meet, if any.',
-    '   - Nothing open? Then a single line saying the PR has no open findings.',
-    '   - Under 15 lines. Do not re-describe the findings, they are already written in the previous review.',
-    '8. Output the SUMMARY first and the UPDATE second, each after its own marker line:',
-    `    ${tagLine('part', 'summary')}`,
-    `    ${tagLine('part', 'update')}`,
-    '   Each marker sits alone on its own line. No comment marker, no top-level title, no headings of your own: the script adds them.',
-    ...languageLines('the SUMMARY and the UPDATE').map((line) => `   ${line}`),
-  ].join('\n')
-}
 
 function runClaude(prompt) {
   const dir = mkdtempSync(join(tmpdir(), 'claude-review-'))
@@ -175,41 +76,56 @@ function splitByLanguage(output) {
     console.log(
       `::warning::auto-review: no language markers in the output, posting the whole review as ${PRIMARY_LANGUAGE.name}`
     )
+    console.error(`[auto-review] output head:\n${outputHead(output)}`)
     reviews.set(PRIMARY_LANGUAGE.code, output)
   }
   return reviews
 }
 
-function splitUpdate(language, text) {
-  const parts = splitTagged(text, 'part')
-  if (parts.size > 0) return { summary: parts.get('summary') ?? null, update: parts.get('update') ?? '' }
-  console.log(`::warning::auto-review: ${language.code}: no part markers in the output, posting it as the update without a summary`)
-  return { summary: null, update: text }
+function outputHead(text) {
+  return truncateText(text, 1500)
 }
 
-function publish(language, existing, text) {
-  if (!existing) {
+function resolveSummary(language, previousBody, text) {
+  const { summary, update } = splitUpdate(text)
+  if (summary) return { summary, update }
+  console.log(`::warning::auto-review: ${language.code}: no summary in the output, asking Claude for it separately`)
+  console.error(`[auto-review] ${language.code} output head:\n${outputHead(text)}`)
+  const recovered = runClaude(buildSummaryPrompt({ language, previousBody, update, sha: SHORT_SHA }))
+  if (!recovered) console.log(`::warning::auto-review: ${language.code}: summary is still empty, posting the update without it`)
+  return { summary: recovered || null, update }
+}
+
+function publish(language, existing, previousBody, text) {
+  if (!previousBody) {
     writeComment({
       repo: REPO,
       pr: PR_NUMBER,
+      id: existing?.id,
       body: renderInitial(language, { timestamp: TIMESTAMP, sha: SHORT_SHA, review: text }),
     })
-    console.log(`[auto-review] ${language.code}: created new comment`)
+    console.log(
+      existing
+        ? `[auto-review] ${language.code}: rewrote comment ${existing.id} with the initial review`
+        : `[auto-review] ${language.code}: created new comment`
+    )
     return
   }
 
-  const { summary, update } = splitUpdate(language, text)
+  const { summary, update } = resolveSummary(language, existing?.body ?? previousBody, text)
   const { body, kept, total } = renderUpdate(language, {
-    previousBody: existing.body,
+    previousBody: existing?.body ?? '',
     timestamp: TIMESTAMP,
     sha: SHORT_SHA,
     summary,
     update,
     keep: KEEP_FOLDED_SECTIONS,
   })
-  writeComment({ repo: REPO, pr: PR_NUMBER, id: existing.id, body })
+  writeComment({ repo: REPO, pr: PR_NUMBER, id: existing?.id, body })
   console.log(
-    `[auto-review] ${language.code}: updated comment ${existing.id} (kept ${kept} of ${total} earlier section(s))`
+    existing
+      ? `[auto-review] ${language.code}: updated comment ${existing.id} (kept ${kept} of ${total} earlier section(s))`
+      : `[auto-review] ${language.code}: created comment with summary and update (no earlier ${language.name} comment)`
   )
 }
 
@@ -247,7 +163,16 @@ async function main() {
     ])
   )
   const previousBody = existingComments.get(PRIMARY_LANGUAGE.code)?.body
-  const prompt = buildPrompt(previousBody, standards?.markdown ?? null, taskContext)
+  const prompt = buildPrompt({
+    previousBody,
+    standardsContext: standards?.markdown ?? null,
+    taskContext,
+    languages: LANGUAGES,
+    pr: PR_NUMBER,
+    repo: REPO,
+    sha: SHORT_SHA,
+    notes: REVIEW_NOTES,
+  })
   console.log(`[auto-review] mode: ${previousBody ? 'update' : 'initial'}`)
 
   const output = runClaude(prompt)
@@ -265,7 +190,7 @@ async function main() {
       )
       continue
     }
-    publish(language, existingComments.get(language.code), text)
+    publish(language, existingComments.get(language.code), previousBody, text)
   }
 }
 
