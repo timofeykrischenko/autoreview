@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { GITHUB_COMMENT_MAX } from '../scripts/lib/gh-comment.mjs'
 import { LANGUAGES, renderUpdate, splitTagged, splitUpdate } from '../scripts/lib/review-comment.mjs'
 
 const ru = LANGUAGES.ru
@@ -30,18 +31,84 @@ test('splitUpdate without markers keeps the text as update and reports no summar
   assert.deepEqual(splitUpdate('nothing new'), { summary: null, update: 'nothing new' })
 })
 
-test('renderUpdate puts the summary above the folded history', () => {
-  const { body } = renderUpdate(ru, {
-    previousBody,
-    timestamp: '2026-12-01T10:00:00Z',
-    sha: 'eb7cb04',
-    summary: 'Medium #1 finding one',
-    update: 'nothing new',
-    keep: 2,
-  })
-  const summaryAt = body.indexOf('### Резюме — `eb7cb04`')
-  assert.ok(summaryAt > 0, 'summary heading is rendered')
-  assert.ok(summaryAt < body.indexOf('<details>'), 'summary sits outside and above the spoiler')
+const at = (body, text) => {
+  const index = body.indexOf(text)
+  assert.ok(index >= 0, `${text} is in the comment`)
+  return index
+}
+
+const spoiler = (body) => {
+  const start = body.indexOf('<details>')
+  return start === -1 ? '' : body.slice(start, body.indexOf('</details>', start))
+}
+
+function update(previous, sha, keep = 2) {
+  return renderUpdate(ru, {
+    previousBody: previous,
+    timestamp: `2026-12-01T10:00:0${sha.length}Z`,
+    sha,
+    summary: `Medium #1 open at ${sha}`,
+    update: `update text ${sha}`,
+    keep,
+  }).body
+}
+
+test('first update shows summary, then the initial review unfolded, then the update', () => {
+  const body = update(previousBody, 'eb7cb04')
+  assert.ok(at(body, '### Резюме — `eb7cb04`') < at(body, '### Initial review — 2026-12-01T09:45:32Z'))
+  assert.ok(at(body, '### Initial review') < at(body, '### Update —'))
+  assert.ok(body.includes('1. finding one'))
+  assert.ok(!body.includes('<details>'), 'nothing to fold yet')
+})
+
+test('later updates fold earlier updates and keep the initial review outside the spoiler', () => {
+  const second = update(update(previousBody, 'aaaaaaa'), 'bbbbbbb')
+  assert.equal(second.split('### Initial review').length - 1, 1, 'initial review appears once')
+  assert.ok(at(second, '### Резюме — `bbbbbbb`') < at(second, '### Initial review'))
+  assert.ok(at(second, '### Initial review') < at(second, '<details>'))
+  assert.ok(!spoiler(second).includes('### Initial review'))
+  assert.ok(spoiler(second).includes('update text aaaaaaa'))
+  assert.ok(at(second, '</details>') < at(second, 'update text bbbbbbb'))
+  assert.ok(!second.includes('Medium #1 open at aaaaaaa'), 'old summaries are replaced, not kept')
+})
+
+test('the spoiler keeps only the latest updates', () => {
+  let body = previousBody
+  for (const sha of ['a111111', 'b222222', 'c333333', 'd444444']) body = update(body, sha)
+  const folded = spoiler(body)
+  assert.ok(!folded.includes('update text a111111'))
+  assert.ok(folded.includes('update text b222222'))
+  assert.ok(folded.includes('update text c333333'))
+  assert.ok(body.includes('### Initial review'))
+})
+
+test('a comment in the old layout, with the initial review inside the spoiler, is migrated', () => {
+  const oldLayout = [
+    ru.marker,
+    ru.title,
+    '',
+    '### Резюме — `aaaaaaa`',
+    '',
+    'old summary',
+    '',
+    '<!-- history:start -->',
+    '<details><summary>Предыдущие итерации (1)</summary>',
+    '',
+    '### Initial review — 2026-12-01T09:45:32Z — `43c0fb3`',
+    '',
+    '1. finding one',
+    '',
+    '</details>',
+    '<!-- history:end -->',
+    '',
+    '### Update — 2026-12-01T09:50:00Z — `aaaaaaa`',
+    '',
+    'update text aaaaaaa',
+  ].join('\n')
+  const body = update(oldLayout, 'bbbbbbb')
+  assert.ok(at(body, '### Initial review') < at(body, '<details>'))
+  assert.ok(spoiler(body).includes('update text aaaaaaa'))
+  assert.ok(!body.includes('old summary'))
 })
 
 test('renderUpdate for a language without a comment yet renders summary and update without an empty spoiler', () => {
@@ -58,4 +125,12 @@ test('renderUpdate for a language without a comment yet renders summary and upda
   assert.ok(body.includes('### Update — 2026-12-01T10:00:00Z — `eb7cb04`'))
   assert.ok(!body.includes('<details>'), 'no spoiler when there is no history')
   assert.ok(!body.includes('### Initial review'))
+})
+
+test('a huge initial review is cut so the update still fits the GitHub limit', () => {
+  const huge = [ru.marker, ru.title, '', '### Initial review — 2026-12-01T09:45:32Z — `43c0fb3`', '', 'x'.repeat(65400)].join('\n')
+  const body = update(huge, 'eb7cb04')
+  assert.ok(body.length <= GITHUB_COMMENT_MAX, `${body.length} <= ${GITHUB_COMMENT_MAX}`)
+  assert.ok(at(body, '### Резюме') < at(body, '### Initial review'))
+  assert.ok(body.includes('update text eb7cb04'))
 })

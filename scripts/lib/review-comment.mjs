@@ -9,8 +9,8 @@ export const LANGUAGES = {
     summaryTitle: 'Резюме',
     historyLabel: (kept, history) =>
       history.dropped > 0
-        ? `Предыдущие итерации: первое ревью и последние ${kept}`
-        : `Предыдущие итерации (${history.total})`,
+        ? `Предыдущие обновления: последние ${kept} из ${history.total}`
+        : `Предыдущие обновления (${history.total})`,
     truncated: `> _(обрезано до лимита GitHub ${GITHUB_COMMENT_MAX} символов, показаны последние итерации)_\n\n`,
   },
   en: {
@@ -21,8 +21,8 @@ export const LANGUAGES = {
     summaryTitle: 'Summary',
     historyLabel: (kept, history) =>
       history.dropped > 0
-        ? `Previous iterations: the initial review and the last ${kept}`
-        : `Previous iterations (${history.total})`,
+        ? `Previous updates: the last ${kept} of ${history.total}`
+        : `Previous updates (${history.total})`,
     truncated: `> _(truncated to the GitHub limit of ${GITHUB_COMMENT_MAX} characters, showing the latest iterations)_\n\n`,
   },
 }
@@ -67,36 +67,25 @@ function splitSections(text) {
 
 export function keepRecentSections(text, keep) {
   const sections = splitSections(text)
-  const initial = sections[0]?.startsWith('### Initial review') ? sections.slice(0, 1) : []
-  const updates = sections.slice(initial.length)
+  const initial = sections[0]?.startsWith('### Initial review') ? sections[0] : ''
+  const updates = sections.slice(initial ? 1 : 0)
   const kept = keep > 0 ? updates.slice(-keep) : []
   return {
-    text: [...initial, ...kept].join('\n\n'),
-    total: sections.length,
+    initial,
+    text: kept.join('\n\n'),
+    total: updates.length,
     dropped: updates.length - kept.length,
   }
 }
 
-function findLine(text, line) {
-  return text.search(new RegExp(`^${line}$`, 'm'))
-}
-
 export function foldPreviousSections(previousBody) {
-  const historyStart = findLine(previousBody, HISTORY_START)
-  if (historyStart === -1) {
-    const firstSection = previousBody.search(/^### (?:Initial review|Update) — \d{4}-/m)
-    return firstSection === -1 ? '' : previousBody.slice(firstSection).trim()
-  }
-
-  const historyEnd = findLine(previousBody, HISTORY_END)
-  const history = previousBody.slice(historyStart + HISTORY_START.length, historyEnd)
-  const inner = history
-    .replace(/^\s*<details>[\s\S]*?<\/summary>/, '')
-    .replace(/<\/details>\s*$/, '')
+  const firstSection = previousBody.search(/^### (?:Initial review|Update) — \d{4}-/m)
+  if (firstSection === -1) return ''
+  return previousBody
+    .slice(firstSection)
+    .replace(new RegExp(`^${HISTORY_START}\\n<details><summary>.*</summary>$`, 'gm'), '')
+    .replace(new RegExp(`^</details>\\n${HISTORY_END}$`, 'gm'), '')
     .trim()
-  const latest = previousBody.slice(historyEnd + HISTORY_END.length).trim()
-
-  return [inner, latest].filter(Boolean).join('\n\n')
 }
 
 export function renderInitial(language, { timestamp, sha, review }) {
@@ -108,13 +97,13 @@ export function renderInitial(language, { timestamp, sha, review }) {
 export function renderUpdate(language, { previousBody, timestamp, sha, summary, update, keep }) {
   const history = keepRecentSections(foldPreviousSections(previousBody), keep)
   const summaryBlock = summary ? [`### ${language.summaryTitle} — \`${sha}\``, '', summary, ''] : []
-
-  const render = (historyText) =>
+  const render = (initial, historyText) =>
     [
       language.marker,
       language.title,
       '',
       ...summaryBlock,
+      ...(initial ? [initial, ''] : []),
       ...(history.total > 0
         ? [
             HISTORY_START,
@@ -132,8 +121,12 @@ export function renderUpdate(language, { previousBody, timestamp, sha, summary, 
       update,
     ].join('\n')
 
+  const overflow = render(history.initial, '').length - GITHUB_COMMENT_MAX
+  const initial =
+    overflow > 0 ? `${history.initial.slice(0, Math.max(0, history.initial.length - overflow - 2))}\n…` : history.initial
+
   return {
-    body: fitToLimit(render, history.text, language.truncated),
+    body: fitToLimit((historyText) => render(initial, historyText), history.text, language.truncated),
     kept: history.total - history.dropped,
     total: history.total,
   }
