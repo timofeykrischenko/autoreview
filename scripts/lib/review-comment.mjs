@@ -45,7 +45,7 @@ export const tagLine = (tag, value) => `<!-- ${tag}:${value} -->`
 
 export function splitTagged(output, tag) {
   const parts = new Map()
-  const pattern = new RegExp(`^[ \\t]*<!--[ \\t]*${tag}:([a-z]+)[ \\t]*-->[ \\t]*$`, 'gim')
+  const pattern = new RegExp(`^[ \\t]*<!--[ \\t]*${tag}[ \\t]*:[ \\t]*([a-z]+)[ \\t]*-->[ \\t]*$`, 'gim')
   const matches = [...output.matchAll(pattern)]
 
   for (const [index, match] of matches.entries()) {
@@ -115,14 +115,18 @@ export function renderUpdate(language, { previousBody, timestamp, sha, summary, 
       language.title,
       '',
       ...summaryBlock,
-      HISTORY_START,
-      `<details><summary>${language.historyLabel(keep, history)}</summary>`,
-      '',
-      historyText,
-      '',
-      '</details>',
-      HISTORY_END,
-      '',
+      ...(history.total > 0
+        ? [
+            HISTORY_START,
+            `<details><summary>${language.historyLabel(keep, history)}</summary>`,
+            '',
+            historyText,
+            '',
+            '</details>',
+            HISTORY_END,
+            '',
+          ]
+        : []),
       `### Update — ${timestamp} — \`${sha}\``,
       '',
       update,
@@ -133,4 +137,10 @@ export function renderUpdate(language, { previousBody, timestamp, sha, summary, 
     kept: history.total - history.dropped,
     total: history.total,
   }
+}
+
+export function splitUpdate(text) {
+  const parts = splitTagged(text, 'part')
+  if (parts.size === 0) return { summary: null, update: text }
+  return { summary: parts.get('summary') ?? null, update: parts.get('update') ?? '' }
 }

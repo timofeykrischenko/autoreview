@@ -1,0 +1,60 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { LANGUAGES } from '../scripts/lib/review-comment.mjs'
+import { buildPrompt, buildSummaryPrompt } from '../scripts/lib/review-prompt.mjs'
+
+const base = {
+  pr: '100',
+  repo: 'Halo-OS/haloai-agents-ai',
+  sha: 'eb7cb04',
+  standardsContext: null,
+  taskContext: null,
+  notes: [],
+}
+
+test('initial prompt runs /review for the PR', () => {
+  const prompt = buildPrompt({ ...base, previousBody: null, languages: [LANGUAGES.ru] })
+  assert.ok(prompt.includes('Run `/review 100` for repository Halo-OS/haloai-agents-ai.'))
+})
+
+test('bilingual follow-up prompt spells out part markers inside every language block', () => {
+  const prompt = buildPrompt({
+    ...base,
+    previousBody: 'previous review',
+    languages: [LANGUAGES.ru, LANGUAGES.en],
+  })
+  const skeleton = [
+    '<!-- lang:ru -->',
+    '<!-- part:summary -->',
+    '<!-- part:update -->',
+    '<!-- lang:en -->',
+    '<!-- part:summary -->',
+    '<!-- part:update -->',
+  ]
+  let from = 0
+  for (const marker of skeleton) {
+    const at = prompt.indexOf(marker, from)
+    assert.ok(at >= 0, `${marker} appears in order after position ${from}`)
+    from = at + marker.length
+  }
+})
+
+test('single-language follow-up prompt shows summary and update markers', () => {
+  const prompt = buildPrompt({ ...base, previousBody: 'previous review', languages: [LANGUAGES.ru] })
+  assert.ok(prompt.indexOf('<!-- part:summary -->') < prompt.indexOf('<!-- part:update -->'))
+  assert.ok(!prompt.includes('<!-- lang:'))
+})
+
+test('summary prompt carries the previous review and this update and asks for the summary only', () => {
+  const prompt = buildSummaryPrompt({
+    language: LANGUAGES.en,
+    previousBody: 'PREVIOUS-REVIEW-BODY',
+    update: 'THIS-UPDATE',
+    sha: 'eb7cb04',
+  })
+  assert.ok(prompt.includes('PREVIOUS-REVIEW-BODY'))
+  assert.ok(prompt.includes('THIS-UPDATE'))
+  assert.ok(prompt.includes('English'))
+  assert.ok(prompt.includes('eb7cb04'))
+  assert.ok(/only the summary/i.test(prompt))
+})
