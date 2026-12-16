@@ -74,3 +74,40 @@ jobs:
           linear-team-prefix: ELEV,HAL
           google-sa-key: ${{ secrets.GOOGLE_SA_KEY }}
 ```
+
+## Покрытие изменённых строк
+
+Второй экшен в этом же репозитории, `coverage`. Тесты с покрытием запускает сам проект; экшен читает готовый отчёт lcov, считает покрытие строк, которые PR изменил, пишет итог одним комментарием и роняет шаг, если покрытие ниже порога. Общее покрытие проекта показывает для справки. Работает на обычном раннере GitHub.
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - run: npm ci
+      - run: npx vitest run --coverage --coverage.reporter=lcov
+
+      - name: Coverage gate
+        uses: timofeykrischenko/autoreview/coverage@main
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+```
+
+| Параметр | По умолчанию | Назначение |
+|---|---|---|
+| `github-token` | | токен для записи комментария |
+| `lcov` | `coverage/lcov.info` | один или несколько отчётов lcov, через пробел или с новой строки |
+| `threshold` | `80` | порог покрытия изменённых строк, в процентах |
+| `base-ref` | базовая ветка PR | ветка, с которой сравнивается PR |
+| `comment` | `true` | `false` — комментарий не пишется, остаётся итог запуска |
+| `comment-marker` | `<!-- coverage-gate v1 -->` | метка, по которой экшен находит свой комментарий |
+
+В расчёт идут только строки из отчёта: какие файлы считать, задаёт настройка покрытия в проекте. Пути из отчёта пакета в монорепозитории (`apps/web/coverage/lcov.info` с путём `lib/a.ts`) экшен сам приводит к путям репозитория. Вне PR проверки нет, в итог запуска попадает только общее покрытие. Выходы шага: `patch`, `total`, `passed`.

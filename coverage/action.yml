@@ -1,0 +1,50 @@
+name: Coverage gate
+description: Coverage of the lines a pull request changes, as a gate and one comment
+
+inputs:
+  github-token:
+    required: true
+  lcov:
+    required: false
+    default: coverage/lcov.info
+  threshold:
+    required: false
+    default: '80'
+  base-ref:
+    required: false
+    default: ''
+  comment:
+    required: false
+    default: 'true'
+  comment-marker:
+    required: false
+    default: '<!-- coverage-gate v1 -->'
+
+outputs:
+  patch:
+    description: Coverage of the changed lines in percent, empty when there is nothing to gate
+    value: ${{ steps.gate.outputs.patch }}
+  total:
+    description: Coverage of the whole project by lines in percent
+    value: ${{ steps.gate.outputs.total }}
+  passed:
+    description: Whether the gate passed
+    value: ${{ steps.gate.outputs.passed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Coverage gate
+      id: gate
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        BASE_REF: ${{ inputs.base-ref || github.event.pull_request.base.ref }}
+        LCOV_FILES: ${{ inputs.lcov }}
+        COVERAGE_THRESHOLD: ${{ inputs.threshold }}
+        COVERAGE_COMMENT: ${{ inputs.comment }}
+        COMMENT_MARKER: ${{ inputs.comment-marker }}
+      run: node "$GITHUB_ACTION_PATH/../scripts/coverage-gate.mjs"
