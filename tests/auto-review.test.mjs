@@ -92,14 +92,14 @@ test('follow-up without part markers still shows a summary above the spoiler, an
   const ru = writes.find((write) => write.body.startsWith(LANGUAGES.ru.marker))
   assert.equal(ru.method, 'PATCH')
   assert.ok(ru.body.includes('### Резюме — `eb7cb04`'), ru.body)
-  assert.ok(ru.body.includes('Medium #1 still open (ru)'))
+  assert.ok(ru.body.includes('Medium 1 still open (ru)'))
   assert.ok(ru.body.indexOf('### Резюме') < ru.body.indexOf('### Initial review'))
   assert.ok(ru.body.includes('1. finding one'))
 
   const en = writes.find((write) => write.body.startsWith(LANGUAGES.en.marker))
   assert.equal(en.method, 'POST')
   assert.ok(en.body.includes('### Summary — `eb7cb04`'), en.body)
-  assert.ok(en.body.includes('Medium #1 still open (en)'))
+  assert.ok(en.body.includes('Medium 1 still open (en)'))
   assert.ok(!en.body.includes('### Initial review'))
 })
 

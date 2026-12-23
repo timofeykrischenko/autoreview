@@ -69,3 +69,11 @@ test('prompt tells the reviewer that Google Docs linked from CLAUDE.md are part 
   assert.ok(prompt.includes('CLAUDE.md (full text in prompt below) + Confluence pages and Google Docs linked from it'))
   assert.ok(prompt.includes('Project standards (CLAUDE.md + linked Confluence pages and Google Docs):'))
 })
+
+test('follow-up and summary prompts ask for finding numbers without "#"', () => {
+  const followUp = buildPrompt({ ...base, previousBody: 'previous review', languages: [LANGUAGES.ru] })
+  const summary = buildSummaryPrompt({ language: LANGUAGES.ru, previousBody: 'previous', update: 'update', sha: 'eb7cb04' })
+  for (const prompt of [followUp, summary]) {
+    assert.ok(prompt.includes('Write finding numbers without "#"'), prompt)
+  }
+})

@@ -134,3 +134,43 @@ test('a huge initial review is cut so the update still fits the GitHub limit', (
   assert.ok(at(body, '### Резюме') < at(body, '### Initial review'))
   assert.ok(body.includes('update text eb7cb04'))
 })
+
+test('finding numbers are written without "#", so GitHub does not turn them into links to PRs', () => {
+  const earlier = renderUpdate(ru, {
+    previousBody,
+    timestamp: '2026-12-01T10:00:00Z',
+    sha: 'aaaaaaa',
+    summary: null,
+    update: '- ✅ FIXED #5 — old fix',
+    keep: 2,
+  }).body
+
+  const body = renderUpdate(ru, {
+    previousBody: earlier,
+    timestamp: '2026-12-01T11:00:00Z',
+    sha: 'bbbbbbb',
+    summary: '- Medium #2 — forms bypass Zod\n- **Средний #4** — scope\n- Minor #11 — enabled',
+    update: '- ✅ FIXED #1 — relative import\n- 🟡 PARTIAL #3 — toast added, color left',
+    keep: 2,
+  }).body
+
+  for (const text of ['✅ FIXED 1 —', '🟡 PARTIAL 3 —', 'Medium 2 —', '**Средний 4**', 'Minor 11 —', '✅ FIXED 5 —']) {
+    assert.ok(body.includes(text), `${text} in\n${body}`)
+  }
+  assert.doesNotMatch(body, /(FIXED|PARTIAL|Medium|Minor|Средний) #\d/)
+})
+
+test('references that are not finding numbers keep their "#"', () => {
+  const body = renderUpdate(ru, {
+    previousBody,
+    timestamp: '2026-12-01T11:00:00Z',
+    sha: 'bbbbbbb',
+    summary: 'Same as PR #20',
+    update: '- 🆕 New: `color: #333` in `Card.tsx:4`, see issue #12',
+    keep: 2,
+  }).body
+
+  assert.ok(body.includes('PR #20'))
+  assert.ok(body.includes('`color: #333`'))
+  assert.ok(body.includes('issue #12'))
+})

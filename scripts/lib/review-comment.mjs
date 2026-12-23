@@ -88,6 +88,13 @@ export function foldPreviousSections(previousBody) {
     .trim()
 }
 
+const FINDING_NUMBER =
+  /(FIXED|PARTIAL|Critical|High|Medium|Minor|Major|Low|Критич\p{L}*|Высок\p{L}*|Средн\p{L}*|Минор\p{L}*|Низк\p{L}*)(\s+)#(\d+)\b/gu
+
+export function unlinkFindingNumbers(text) {
+  return text.replace(FINDING_NUMBER, '$1$2$3')
+}
+
 export function renderInitial(language, { timestamp, sha, review }) {
   const render = (text) =>
     [language.marker, language.title, '', `### Initial review — ${timestamp} — \`${sha}\``, '', text].join('\n')
@@ -126,7 +133,9 @@ export function renderUpdate(language, { previousBody, timestamp, sha, summary, 
     overflow > 0 ? `${history.initial.slice(0, Math.max(0, history.initial.length - overflow - 2))}\n…` : history.initial
 
   return {
-    body: fitToLimit((historyText) => render(initial, historyText), history.text, language.truncated),
+    body: unlinkFindingNumbers(
+      fitToLimit((historyText) => render(initial, historyText), history.text, language.truncated)
+    ),
     kept: history.total - history.dropped,
     total: history.total,
   }

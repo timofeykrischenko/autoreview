@@ -83,6 +83,7 @@ export function buildPrompt({ previousBody, standardsContext, taskContext, langu
     '3. In the UPDATE, report a status bullet ONLY for items whose state changed in this commit:',
     '   - ✅ FIXED — short note on what changed',
     '   - 🟡 PARTIAL — partial fix, what is missing',
+    '   - Write finding numbers without "#": `✅ FIXED 1 — …`, `Medium 2 — …`. GitHub turns #N into a link to PR N.',
     '4. An item already marked ✅ FIXED in an earlier section stays fixed: never repeat it. Regressions are the exception — report those as 🆕 New.',
     '5. List newly introduced issues in the UPDATE under "🆕 New" with file path and line.',
     '6. Keep the UPDATE under 20 lines. Nothing changed and nothing new? Then a single line saying so is the correct UPDATE.',
@@ -91,6 +92,7 @@ export function buildPrompt({ previousBody, standardsContext, taskContext, langu
     '   - One more line for task requirements from the task context that the PR still does not meet, if any.',
     '   - Nothing open? Then a single line saying the PR has no open findings.',
     '   - Under 15 lines. Do not re-describe the findings, they are already written in the previous review.',
+    '   - Write finding numbers without "#": `✅ FIXED 1 — …`, `Medium 2 — …`. GitHub turns #N into a link to PR N.',
     '8. Output exactly this structure, every marker alone on its own line, nothing else on it:',
     ...followUpSkeleton(languages).map((line) => `    ${line}`),
     '   Start the output with the first marker. Never skip the SUMMARY, even when the UPDATE is a single line.',
@@ -133,6 +135,7 @@ export function buildSummaryPrompt({ language, previousBody, update, sha }) {
     '- One more line for task requirements the previous review says the PR does not meet, if any are still unmet.',
     '- Nothing open? Then a single line saying the PR has no open findings.',
     '- Under 15 lines, pure markdown, no headings, no preamble, no markers.',
+    '- Write finding numbers without "#": `✅ FIXED 1 — …`, `Medium 2 — …`. GitHub turns #N into a link to PR N.',
     '- Keep code identifiers, file paths and CLI commands verbatim.',
   ].join('\n')
 }
