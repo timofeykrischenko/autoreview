@@ -223,6 +223,86 @@ test('initial review summary writes finding numbers without "#" too', () => {
     summary: '**PR implements the task, but bugs remain: 1 Medium.**\n- Medium #2 — forms',
     review: 'see PR #20',
   })
-  assert.ok(body.includes('- Medium 2 — forms'), body)
+  assert.ok(body.includes('- 🟠 Medium 2 — forms'), body)
   assert.ok(body.includes('PR #20'))
+})
+
+const updateAt = (previous, sha, minute, text, keep = 2) =>
+  renderUpdate(ru, {
+    previousBody: previous,
+    timestamp: `2026-12-01T10:${minute}:00Z`,
+    sha,
+    summary: `state at ${sha} ${minute}`,
+    update: text,
+    keep,
+  })
+
+test('reruns on the same commit do not push updates of earlier commits out of the history', () => {
+  let body = updateAt(previousBody, 'aaaaaaa', '01', '- ✅ FIXED 1 — real fix').body
+  body = updateAt(body, 'bbbbbbb', '02', '- ✅ FIXED 3 — another fix').body
+  body = updateAt(body, 'bbbbbbb', '03', 'nothing changed').body
+  const result = updateAt(body, 'bbbbbbb', '04', 'nothing changed again')
+
+  assert.ok(result.body.includes('- ✅ FIXED 1 — real fix'), result.body)
+  assert.ok(result.body.includes('- ✅ FIXED 3 — another fix'))
+  assert.ok(result.body.includes('nothing changed again'))
+  assert.equal(result.dropped ?? result.total - result.kept, 0)
+})
+
+test('history keeps the updates of the last commits and drops older commits whole', () => {
+  let body = updateAt(previousBody, 'aaaaaaa', '01', 'update a')
+    .body
+  body = updateAt(body, 'bbbbbbb', '02', 'update b').body
+  body = updateAt(body, 'ccccccc', '03', 'update c1').body
+  const result = updateAt(body, 'ccccccc', '04', 'update c2')
+
+  assert.ok(!result.body.includes('update a'), result.body)
+  assert.ok(result.body.includes('update b'))
+  assert.ok(result.body.includes('update c1'))
+  assert.ok(result.body.includes('update c2'))
+})
+
+test('a rerun on the same commit keeps the findings of the update it replaces', () => {
+  let body = updateAt(previousBody, 'aaaaaaa', '01', '- ✅ FIXED 1 — real fix').body
+  body = updateAt(body, 'aaaaaaa', '02', 'Commit unchanged: nothing changed').body
+
+  assert.ok(body.includes('- ✅ FIXED 1 — real fix'), body)
+  assert.ok(body.includes('Commit unchanged: nothing changed'))
+})
+
+test('the initial review is never replaced, even on the same commit', () => {
+  const body = updateAt(previousBody, '43c0fb3', '01', 'nothing changed').body
+  assert.ok(body.includes('### Initial review — 2026-12-01T09:45:32Z — `43c0fb3`'))
+  assert.ok(body.includes('1. finding one'))
+})
+
+test('severity icons go in front of findings and section headings, once', () => {
+  const body = renderInitial(ru, {
+    timestamp: '2026-12-01T09:45:32Z',
+    sha: '43c0fb3',
+    summary: [
+      '**The PR implements the task, but bugs remain: 1 High, 2 Medium.**',
+      'High 1 — alias',
+      '- Medium 2 — forms',
+      '- 🟠 Medium 3 — already has its icon',
+      '**Minor 7-11** — small things',
+      '- Critical 12 — data loss',
+    ].join('\n'),
+    review: '### High\n\n**1. alias**\n\n## Medium\n\n**2. forms**\n\n### Minor\n\n**7. toast**',
+  })
+
+  for (const text of [
+    '🔴 High 1 — alias',
+    '- 🟠 Medium 2 — forms',
+    '- 🟠 Medium 3 — already has its icon',
+    '**🔵 Minor 7-11** — small things',
+    '- 🛑 Critical 12 — data loss',
+    '### 🔴 High',
+    '## 🟠 Medium',
+    '### 🔵 Minor',
+    'bugs remain: 1 High, 2 Medium.',
+  ]) {
+    assert.ok(body.includes(text), `${text} in\n${body}`)
+  }
+  assert.ok(!body.includes('🟠 🟠'))
 })

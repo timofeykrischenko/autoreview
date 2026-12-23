@@ -113,3 +113,22 @@ test('initial prompt asks for finding numbers without "#" in the summary', () =>
   const prompt = buildPrompt({ ...base, previousBody: null, languages: [LANGUAGES.ru] })
   assert.ok(prompt.includes('Write finding numbers without "#"'), prompt)
 })
+
+test('summary prompts make the summary the state of record: closed numbers listed, closed findings stay closed', () => {
+  const followUp = buildPrompt({ ...base, previousBody: 'previous review', languages: [LANGUAGES.ru] })
+  const summary = buildSummaryPrompt({ language: LANGUAGES.ru, previousBody: 'previous', update: 'update', sha: 'eb7cb04' })
+  for (const prompt of [followUp, summary]) {
+    assert.ok(prompt.includes('Last line of the SUMMARY: ✅ and the numbers of every closed finding'), prompt)
+    assert.ok(prompt.includes('The previous SUMMARY is the state of record'), prompt)
+    assert.ok(prompt.includes('A finding the previous SUMMARY lists as closed stays closed'), prompt)
+  }
+})
+
+test('every prompt asks for a severity icon in front of each finding', () => {
+  const initial = buildPrompt({ ...base, previousBody: null, languages: [LANGUAGES.ru] })
+  const followUp = buildPrompt({ ...base, previousBody: 'previous review', languages: [LANGUAGES.ru] })
+  const summary = buildSummaryPrompt({ language: LANGUAGES.ru, previousBody: 'previous', update: 'update', sha: 'eb7cb04' })
+  for (const prompt of [initial, followUp, summary]) {
+    assert.ok(prompt.includes('🛑 Critical, 🔴 High, 🟠 Medium, 🔵 Minor'), prompt)
+  }
+})

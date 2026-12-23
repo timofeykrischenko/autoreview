@@ -65,11 +65,16 @@ function splitSections(text) {
     .filter(Boolean)
 }
 
+const sectionSha = (section) => section.match(/^### Update — \S+ — `([^`]+)`/)?.[1] ?? section
+
 export function keepRecentSections(text, keep) {
   const sections = splitSections(text)
   const initial = sections[0]?.startsWith('### Initial review') ? sections[0] : ''
   const updates = sections.slice(initial ? 1 : 0)
-  const kept = keep > 0 ? updates.slice(-keep) : []
+  const recentShas = new Set(
+    keep > 0 ? [...new Set(updates.map(sectionSha))].slice(-keep) : []
+  )
+  const kept = updates.filter((section) => recentShas.has(sectionSha(section)))
   return {
     initial,
     text: kept.join('\n\n'),
@@ -95,7 +100,19 @@ export function unlinkFindingNumbers(text) {
   return text.replace(FINDING_NUMBER, '$1$2$3')
 }
 
-export function renderInitial(language, { timestamp, sha, summary = null, review }) {
+const SEVERITY_ICONS = { Critical: '🛑', High: '🔴', Medium: '🟠', Minor: '🔵' }
+const SEVERITY_AT_LINE_START =
+  /^(#{2,4}[ \t]+|[ \t]*(?:[-*][ \t]+)?(?:\*\*)?)(Critical|High|Medium|Minor)(?=[ \t]+\d|[ \t]*$|\*\*)/gm
+
+export function addSeverityIcons(text) {
+  return text.replace(SEVERITY_AT_LINE_START, (_, prefix, severity) => `${prefix}${SEVERITY_ICONS[severity]} ${severity}`)
+}
+
+const decorate = (text) => addSeverityIcons(unlinkFindingNumbers(text))
+
+export function renderInitial(language, { timestamp, sha, summary: rawSummary = null, review: rawReview }) {
+  const summary = rawSummary && decorate(rawSummary)
+  const review = decorate(rawReview)
   const summaryBlock = summary ? [`### ${language.summaryTitle} — \`${sha}\``, '', summary, ''] : []
   const render = (text) =>
     [
@@ -107,11 +124,13 @@ export function renderInitial(language, { timestamp, sha, summary = null, review
       '',
       text,
     ].join('\n')
-  return unlinkFindingNumbers(fitToLimit(render, review, language.truncated))
+  return fitToLimit(render, review, language.truncated)
 }
 
-export function renderUpdate(language, { previousBody, timestamp, sha, summary, update, keep }) {
-  const history = keepRecentSections(foldPreviousSections(previousBody), keep)
+export function renderUpdate(language, { previousBody, timestamp, sha, summary: rawSummary, update: rawUpdate, keep }) {
+  const history = keepRecentSections(decorate(foldPreviousSections(previousBody)), keep)
+  const summary = rawSummary && decorate(rawSummary)
+  const update = decorate(rawUpdate)
   const summaryBlock = summary ? [`### ${language.summaryTitle} — \`${sha}\``, '', summary, ''] : []
   const render = (initial, historyText) =>
     [
@@ -123,7 +142,7 @@ export function renderUpdate(language, { previousBody, timestamp, sha, summary, 
       ...(history.total > 0
         ? [
             HISTORY_START,
-            `<details><summary>${language.historyLabel(keep, history)}</summary>`,
+            `<details><summary>${language.historyLabel(history.total - history.dropped, history)}</summary>`,
             '',
             historyText,
             '',
@@ -142,9 +161,7 @@ export function renderUpdate(language, { previousBody, timestamp, sha, summary, 
     overflow > 0 ? `${history.initial.slice(0, Math.max(0, history.initial.length - overflow - 2))}\n…` : history.initial
 
   return {
-    body: unlinkFindingNumbers(
-      fitToLimit((historyText) => render(initial, historyText), history.text, language.truncated)
-    ),
+    body: fitToLimit((historyText) => render(initial, historyText), history.text, language.truncated),
     kept: history.total - history.dropped,
     total: history.total,
   }
