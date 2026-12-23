@@ -172,7 +172,13 @@ export function demoteMarkdownHeadings(text, by = 1) {
     .join('\n')
 }
 
-export function formatStandardsContext({ claudePath = 'CLAUDE.md', claudeText, specs = [], googleSpecs = [] }) {
+export function formatStandardsContext({
+  claudePath = 'CLAUDE.md',
+  claudeText,
+  extraFiles = [],
+  specs = [],
+  googleSpecs = [],
+}) {
   const lines = ['## Project standards (CLAUDE.md)', '']
 
   if (claudePath) {
@@ -183,6 +189,11 @@ export function formatStandardsContext({ claudePath = 'CLAUDE.md', claudeText, s
     ? demoteMarkdownHeadings(claudeText.trim(), 2)
     : '_(empty file)_'
   lines.push(embeddedClaude, '')
+
+  for (const file of extraFiles) {
+    lines.push(`Source: \`${file.path}\``, '')
+    lines.push(file.text?.trim() ? demoteMarkdownHeadings(file.text.trim(), 2) : '_(empty file)_', '')
+  }
 
   for (const spec of specs) {
     lines.push(`### Standard (Confluence): ${spec.title || spec.url || ''}`.trimEnd())
@@ -330,6 +341,7 @@ export function mergeConfluenceLinks(linkGroups, host = '535media.atlassian.net'
 
 export async function gatherClaudeStandardsContext({
   claudePath = 'CLAUDE.md',
+  extraPaths = ['CLAUDE_RU.md'],
   contributingPath = 'CONTRIBUTING.md',
   config,
   readFile = fsReadFile,
@@ -345,6 +357,15 @@ export async function gatherClaudeStandardsContext({
     return null
   }
 
+  const extraFiles = []
+  for (const path of extraPaths) {
+    try {
+      extraFiles.push({ path, text: await readFile(path, 'utf8') })
+    } catch {
+    }
+  }
+  const extraTexts = extraFiles.map((file) => file.text)
+
   let contributingText = ''
   try {
     contributingText = await readFile(contributingPath, 'utf8')
@@ -352,7 +373,7 @@ export async function gatherClaudeStandardsContext({
   }
 
   const limits = { ...DEFAULT_LIMITS, ...(config?.limits || {}) }
-  const links = mergeConfluenceLinks([claudeText, contributingText], config?.host)
+  const links = mergeConfluenceLinks([claudeText, ...extraTexts, contributingText], config?.host)
   const { kept: cappedLinks, dropped } = capList(links, limits.maxConfluencePages)
   if (dropped > 0) {
     log(
@@ -372,20 +393,22 @@ export async function gatherClaudeStandardsContext({
     }
   }
 
-  const googleSpecs = extractGoogleLinks(`${claudeText}\n${contributingText}`).length
-    ? await gatherGoogleSpecs({ descriptions: [claudeText, contributingText], saKey, fetchImpl, log })
+  const googleSources = [claudeText, ...extraTexts, contributingText]
+  const googleSpecs = extractGoogleLinks(googleSources.join('\n')).length
+    ? await gatherGoogleSpecs({ descriptions: googleSources, saKey, fetchImpl, log, followLinks: true })
     : []
 
   return {
-    markdown: formatStandardsContext({ claudePath, claudeText, specs, googleSpecs }),
+    markdown: formatStandardsContext({ claudePath, claudeText, extraFiles, specs, googleSpecs }),
+    files: [claudePath, ...extraFiles.map((file) => file.path)],
     fetchedPageIds: specs.map((spec) => spec.pageId),
     googleDocs: googleSpecs.map((spec) => ({ id: spec.id, title: spec.title })),
     confluenceSpentChars,
   }
 }
 
-export function describeStandards({ fetchedPageIds = [], googleDocs = [] }) {
-  const base = `[auto-review] standards: CLAUDE.md + ${fetchedPageIds.length} Confluence page(s) + ${googleDocs.length} Google Doc(s)`
+export function describeStandards({ files = ['CLAUDE.md'], fetchedPageIds = [], googleDocs = [] }) {
+  const base = `[auto-review] standards: ${files.join(' + ')} + ${fetchedPageIds.length} Confluence page(s) + ${googleDocs.length} Google Doc(s)`
   if (!googleDocs.length) return base
   return `${base}: ${googleDocs.map((doc) => JSON.stringify(doc.title || doc.id)).join(', ')}`
 }

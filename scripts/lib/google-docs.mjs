@@ -26,6 +26,22 @@ export function extractGoogleLinks(text) {
   return [...seen.values()]
 }
 
+function unwrapGoogleRedirect(href) {
+  const raw = href.replace(/&amp;/g, '&')
+  try {
+    const url = new URL(raw)
+    if (url.hostname.endsWith('google.com') && url.pathname === '/url') return url.searchParams.get('q') || raw
+  } catch {
+  }
+  return raw
+}
+
+export function extractGoogleLinksFromHtml(html) {
+  if (!html) return []
+  const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map(([, href]) => unwrapGoogleRedirect(href))
+  return extractGoogleLinks(hrefs.join('\n'))
+}
+
 const base64url = (input) => Buffer.from(input).toString('base64url')
 
 function jwtAssertion(key, nowSeconds) {
@@ -90,8 +106,8 @@ async function docName(id, token, fetchImpl) {
   return (await response.json())?.name || ''
 }
 
-async function docText(link, token, fetchImpl) {
-  const mime = encodeURIComponent(EXPORT_MIME[link.type] || 'text/plain')
+async function docText(link, token, fetchImpl, mimeType = EXPORT_MIME[link.type] || 'text/plain') {
+  const mime = encodeURIComponent(mimeType)
   const response = await fetchImpl(
     `${DRIVE_FILES}/${encodeURIComponent(link.id)}/export?mimeType=${mime}&supportsAllDrives=true`,
     { headers: { Authorization: `Bearer ${token}` } }
@@ -103,6 +119,17 @@ async function docText(link, token, fetchImpl) {
   return response.text()
 }
 
+async function docLinks(link, raw, token, fetchImpl, log) {
+  const links = extractGoogleLinks(raw)
+  if (link.type !== 'document') return links
+  try {
+    return [...links, ...extractGoogleLinksFromHtml(await docText(link, token, fetchImpl, 'text/html'))]
+  } catch (error) {
+    log(`[google] failed to read links of document ${link.id}: ${error.message}`)
+    return links
+  }
+}
+
 export async function gatherGoogleSpecs({
   descriptions = [],
   saKey,
@@ -110,6 +137,7 @@ export async function gatherGoogleSpecs({
   limits = {},
   log = () => {},
   nowSeconds = Math.floor(Date.now() / 1000),
+  followLinks = false,
 }) {
   const key = parseKey(saKey, log)
   if (!key) return []
@@ -119,12 +147,8 @@ export async function gatherGoogleSpecs({
   for (const description of descriptions) {
     for (const link of extractGoogleLinks(description)) if (!seen.has(link.id)) seen.set(link.id, link)
   }
-  let links = [...seen.values()]
-  if (!links.length) return []
-  if (effective.maxDocs > 0 && links.length > effective.maxDocs) {
-    log(`[google] ${links.length} document links found; capped at ${effective.maxDocs}`)
-    links = links.slice(0, effective.maxDocs)
-  }
+  const queue = [...seen.values()]
+  if (!queue.length) return []
 
   let token
   try {
@@ -136,16 +160,30 @@ export async function gatherGoogleSpecs({
 
   const specs = []
   let totalChars = 0
-  for (const link of links) {
+  let attempted = 0
+  while (queue.length) {
+    if (effective.maxDocs > 0 && attempted >= effective.maxDocs) {
+      log(`[google] ${attempted + queue.length} document links found; capped at ${effective.maxDocs}`)
+      break
+    }
+    const link = queue.shift()
+    attempted += 1
     try {
       const [title, raw] = await Promise.all([docName(link.id, token, fetchImpl), docText(link, token, fetchImpl)])
       const text = truncateText(raw, effective.maxDocChars)
       if (effective.maxTotalChars > 0 && specs.length > 0 && totalChars + text.length > effective.maxTotalChars) {
-        log(`[google] total spec budget ${effective.maxTotalChars} chars reached; included ${specs.length}/${links.length}`)
+        log(`[google] total spec budget ${effective.maxTotalChars} chars reached; included ${specs.length}/${attempted + queue.length}`)
         break
       }
       specs.push({ id: link.id, title, url: link.url, text })
       totalChars += text.length
+      if (followLinks) {
+        for (const next of await docLinks(link, raw, token, fetchImpl, log)) {
+          if (seen.has(next.id)) continue
+          seen.set(next.id, next)
+          queue.push(next)
+        }
+      }
     } catch (error) {
       log(`[google] failed to fetch document ${link.id}: ${error.message}`)
     }
