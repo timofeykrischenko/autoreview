@@ -132,3 +132,13 @@ test('every prompt asks for a severity icon in front of each finding', () => {
     assert.ok(prompt.includes('🛑 Critical, 🔴 High, 🟠 Medium, 🔵 Minor'), prompt)
   }
 })
+
+test('the closed-findings line is written in the language of each summary', () => {
+  const bilingual = buildPrompt({ ...base, previousBody: 'previous review', languages: [LANGUAGES.ru, LANGUAGES.en] })
+  assert.ok(bilingual.includes('`✅ Закрыты: 1, 3–10` in Russian'), bilingual)
+  assert.ok(bilingual.includes('`✅ Closed: 1, 3–10` in English'), bilingual)
+
+  const ruSummary = buildSummaryPrompt({ language: LANGUAGES.ru, previousBody: 'p', update: 'u', sha: 'eb7cb04' })
+  assert.ok(ruSummary.includes('`✅ Закрыты: 1, 3–10` in Russian'), ruSummary)
+  assert.ok(!ruSummary.includes('✅ Closed:'), ruSummary)
+})

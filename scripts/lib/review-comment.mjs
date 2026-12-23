@@ -7,6 +7,7 @@ export const LANGUAGES = {
     marker: '<!-- claude-auto-review v1 -->',
     title: '## 🤖 Claude auto-review',
     summaryTitle: 'Резюме',
+    closedLabel: 'Закрыты',
     historyLabel: (kept, history) =>
       history.dropped > 0
         ? `Предыдущие обновления: последние ${kept} из ${history.total}`
@@ -19,6 +20,7 @@ export const LANGUAGES = {
     marker: '<!-- claude-auto-review v1 en -->',
     title: '## 🤖 Claude auto-review (English)',
     summaryTitle: 'Summary',
+    closedLabel: 'Closed',
     historyLabel: (kept, history) =>
       history.dropped > 0
         ? `Previous updates: the last ${kept} of ${history.total}`

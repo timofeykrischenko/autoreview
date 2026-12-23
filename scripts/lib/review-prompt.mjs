@@ -15,10 +15,12 @@ const VERDICT_LINES = [
 const ICON_LINE =
   'Put the severity icon in front of every finding and every finding line: 🛑 Critical, 🔴 High, 🟠 Medium, 🔵 Minor. Status icons stay as they are: ✅ FIXED, 🟡 PARTIAL, 🆕 New.'
 
-const STATE_LINES = [
+const stateLines = (languages) => [
   'The previous SUMMARY is the state of record: it lists what is still open and what is closed, even when the updates that closed them are no longer in the comment.',
   'A finding the previous SUMMARY lists as closed stays closed. Reopen it only when the diff shows the bug again, and report it as 🆕 New with the reason.',
-  'Last line of the SUMMARY: ✅ and the numbers of every closed finding, earlier ones included, e.g. `✅ Closed: 1, 3–10`. Omit the line when nothing is closed yet.',
+  `Last line of the SUMMARY: ✅ and the numbers of every closed finding, earlier ones included, in the language of that SUMMARY: ${languages
+    .map((language) => `\`✅ ${language.closedLabel}: 1, 3–10\` in ${language.name}`)
+    .join(', ')}. Omit the line when nothing is closed yet.`,
 ]
 
 export function parseNotes(text = '') {
@@ -114,7 +116,7 @@ export function buildPrompt({ previousBody, standardsContext, taskContext, langu
     '   - One more line for task requirements from the task context that the PR still does not meet, if any.',
     '   - Nothing open? After the verdict, a single line saying the PR has no open findings.',
     '   - Under 15 lines. Do not re-describe the findings, they are already written in the previous review.',
-    ...STATE_LINES.map((line) => `   - ${line}`),
+    ...stateLines(languages).map((line) => `   - ${line}`),
     `   - ${ICON_LINE}`,
     '   - Write finding numbers without "#": `✅ FIXED 1 — …`, `Medium 2 — …`. GitHub turns #N into a link to PR N.',
     '8. Output exactly this structure, every marker alone on its own line, nothing else on it:',
@@ -171,7 +173,7 @@ export function buildSummaryPrompt({ language, previousBody, update, sha }) {
     '- One more line for task requirements the previous review says the PR does not meet, if any are still unmet.',
     '- Nothing open? After the verdict, a single line saying the PR has no open findings.',
     '- Under 15 lines, pure markdown, no headings, no preamble, no markers.',
-    ...STATE_LINES.map((line) => `- ${line}`),
+    ...stateLines([language]).map((line) => `- ${line}`),
     `- ${ICON_LINE}`,
     '- Write finding numbers without "#": `✅ FIXED 1 — …`, `Medium 2 — …`. GitHub turns #N into a link to PR N.',
     '- Keep code identifiers, file paths and CLI commands verbatim.',
