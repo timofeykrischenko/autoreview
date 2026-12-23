@@ -77,3 +77,39 @@ test('follow-up and summary prompts ask for finding numbers without "#"', () => 
     assert.ok(prompt.includes('Write finding numbers without "#"'), prompt)
   }
 })
+
+const VERDICT = 'First line of the SUMMARY: the verdict on the whole PR'
+
+test('every prompt that writes a summary asks for the verdict on the whole PR first', () => {
+  const initial = buildPrompt({ ...base, previousBody: null, languages: [LANGUAGES.ru] })
+  const followUp = buildPrompt({ ...base, previousBody: 'previous review', languages: [LANGUAGES.ru] })
+  const summary = buildSummaryPrompt({ language: LANGUAGES.ru, previousBody: 'previous', update: 'update', sha: 'eb7cb04' })
+  for (const prompt of [initial, followUp, summary]) {
+    assert.ok(prompt.includes(VERDICT), prompt)
+    assert.ok(prompt.includes('how much of the task from the task tracker it implements'), prompt)
+    assert.ok(prompt.includes('whether the bugs found are closed'), prompt)
+  }
+})
+
+test('initial prompt asks for a summary part and a review part in every language', () => {
+  const prompt = buildPrompt({ ...base, previousBody: null, languages: [LANGUAGES.ru, LANGUAGES.en] })
+  const skeleton = [
+    '<!-- lang:ru -->',
+    '<!-- part:summary -->',
+    '<!-- part:review -->',
+    '<!-- lang:en -->',
+    '<!-- part:summary -->',
+    '<!-- part:review -->',
+  ]
+  let from = 0
+  for (const marker of skeleton) {
+    const at = prompt.indexOf(marker, from)
+    assert.ok(at >= 0, `${marker} appears in order after position ${from}`)
+    from = at + marker.length
+  }
+})
+
+test('initial prompt asks for finding numbers without "#" in the summary', () => {
+  const prompt = buildPrompt({ ...base, previousBody: null, languages: [LANGUAGES.ru] })
+  assert.ok(prompt.includes('Write finding numbers without "#"'), prompt)
+})

@@ -7,7 +7,7 @@ import { findComment, writeComment } from './lib/gh-comment.mjs'
 import { describeStandards, gatherClaudeStandardsContext, resolveConfig, truncateText } from './lib/jira-context.mjs'
 import { resolveTaskContext } from './lib/task-context.mjs'
 import { claudeEnv } from './lib/claude-env.mjs'
-import { renderInitial, renderUpdate, resolveLanguages, splitTagged, splitUpdate } from './lib/review-comment.mjs'
+import { renderInitial, renderUpdate, resolveLanguages, splitInitial, splitTagged, splitUpdate } from './lib/review-comment.mjs'
 import { buildPrompt, buildSummaryPrompt, parseNotes } from './lib/review-prompt.mjs'
 
 const CLAUDE_BIN = process.env.CLAUDE_BIN ?? 'claude'
@@ -96,13 +96,25 @@ function resolveSummary(language, previousBody, text) {
   return { summary: recovered || null, update }
 }
 
+function resolveInitialSummary(language, text) {
+  const { summary, review } = splitInitial(text)
+  if (summary) return { summary, review }
+  console.log(`::warning::auto-review: ${language.code}: no summary in the initial review, asking Claude for it separately`)
+  const recovered = runClaude(
+    buildSummaryPrompt({ language, previousBody: review, update: 'This is the first review: nothing changed yet.', sha: SHORT_SHA })
+  )
+  if (!recovered) console.log(`::warning::auto-review: ${language.code}: summary is still empty, posting the review without it`)
+  return { summary: recovered || null, review }
+}
+
 function publish(language, existing, previousBody, text) {
   if (!previousBody) {
+    const { summary, review } = resolveInitialSummary(language, text)
     writeComment({
       repo: REPO,
       pr: PR_NUMBER,
       id: existing?.id,
-      body: renderInitial(language, { timestamp: TIMESTAMP, sha: SHORT_SHA, review: text }),
+      body: renderInitial(language, { timestamp: TIMESTAMP, sha: SHORT_SHA, summary, review }),
     })
     console.log(
       existing

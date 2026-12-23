@@ -6,6 +6,12 @@ const BASE_CONVENTIONS = [
   '- On conflict, Confluence pages, Google Docs linked from CLAUDE.md (and ADRs) override repo docs.',
 ]
 
+const VERDICT_LINES = [
+  'First line of the SUMMARY: the verdict on the whole PR in one sentence, in bold: how much of the task from the task tracker it implements (fully / about half, naming what is missing / not at all) and whether the bugs found are closed (all closed / which severities are still open).',
+  'Verdict examples: "The PR fully solves the task, all bugs found are closed." / "The PR implements about half of the task from the tracker: X and Y are missing." / "The PR implements the task, but bugs remain: 1 High, 2 Medium."',
+  'No task context? The verdict judges the bugs only and says the task was not found in the tracker.',
+]
+
 export function parseNotes(text = '') {
   return text
     .split('\n')
@@ -56,6 +62,11 @@ export function buildPrompt({ previousBody, standardsContext, taskContext, langu
       '',
       'Output requirements:',
       ...languageLines(languages, 'the ENTIRE review'),
+      '- Output exactly this structure, every marker alone on its own line, nothing else on it:',
+      ...initialSkeleton(languages).map((line) => `    ${line}`),
+      ...VERDICT_LINES.map((line) => `- ${line}`),
+      '- After the verdict line, the SUMMARY lists the findings in one line each: severity, finding number, short title. Under 15 lines.',
+      '- Write finding numbers without "#": `Medium 2 — …`. GitHub turns #N into a link to PR N.',
       '- Pure markdown. No preamble, no "Here is your review" sentences.',
       '- Sections: Critical, High, Medium, Minor (omit sections with no findings).',
       '- Number findings in one sequence across all sections (1, 2, 3...), later iterations refer to these numbers.',
@@ -88,9 +99,10 @@ export function buildPrompt({ previousBody, standardsContext, taskContext, langu
     '5. List newly introduced issues in the UPDATE under "🆕 New" with file path and line.',
     '6. Keep the UPDATE under 20 lines. Nothing changed and nothing new? Then a single line saying so is the correct UPDATE.',
     '7. Write the SUMMARY: the state of the whole PR at this commit, built from the previous review and this iteration.',
+    ...VERDICT_LINES.map((line) => `   - ${line}`),
     '   - One line per finding that is still open, PARTIAL included: severity, finding number, short title, file path.',
     '   - One more line for task requirements from the task context that the PR still does not meet, if any.',
-    '   - Nothing open? Then a single line saying the PR has no open findings.',
+    '   - Nothing open? After the verdict, a single line saying the PR has no open findings.',
     '   - Under 15 lines. Do not re-describe the findings, they are already written in the previous review.',
     '   - Write finding numbers without "#": `✅ FIXED 1 — …`, `Medium 2 — …`. GitHub turns #N into a link to PR N.',
     '8. Output exactly this structure, every marker alone on its own line, nothing else on it:',
@@ -102,6 +114,17 @@ export function buildPrompt({ previousBody, standardsContext, taskContext, langu
       ? ['   All language versions report the SAME findings in the SAME order: they are translations, not separate reviews.']
       : []),
   ].join('\n')
+}
+
+function initialSkeleton(languages) {
+  const parts = (language) => [
+    tagLine('part', 'summary'),
+    `SUMMARY in ${language.name}`,
+    tagLine('part', 'review'),
+    `REVIEW in ${language.name}`,
+  ]
+  if (languages.length === 1) return parts(languages[0])
+  return languages.flatMap((language) => [tagLine('lang', language.code), ...parts(language)])
 }
 
 function followUpSkeleton(languages) {
@@ -131,9 +154,10 @@ export function buildSummaryPrompt({ language, previousBody, update, sha }) {
     '```',
     '',
     'The summary is the state of the whole PR at this commit:',
+    ...VERDICT_LINES.map((line) => `- ${line}`),
     '- One line per finding that is still open, PARTIAL included: severity, finding number, short title, file path.',
     '- One more line for task requirements the previous review says the PR does not meet, if any are still unmet.',
-    '- Nothing open? Then a single line saying the PR has no open findings.',
+    '- Nothing open? After the verdict, a single line saying the PR has no open findings.',
     '- Under 15 lines, pure markdown, no headings, no preamble, no markers.',
     '- Write finding numbers without "#": `✅ FIXED 1 — …`, `Medium 2 — …`. GitHub turns #N into a link to PR N.',
     '- Keep code identifiers, file paths and CLI commands verbatim.',

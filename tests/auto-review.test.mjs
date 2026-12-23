@@ -120,3 +120,25 @@ test('initial run rewrites an existing comment instead of posting a duplicate', 
   assert.equal(en[0].method, 'PATCH')
   assert.ok(en[0].path.endsWith('/comments/42'))
 })
+
+test('initial run posts the summary above the initial review in both languages', (t) => {
+  const dir = setup([])
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(
+    join(dir, 'claude'),
+    "#!/usr/bin/env node\nprocess.stdout.write('<!-- lang:ru -->\\n<!-- part:summary -->\\nPR решает задачу наполовину\\n<!-- part:review -->\\n1. находка\\n<!-- lang:en -->\\n<!-- part:summary -->\\nPR implements half of the task\\n<!-- part:review -->\\n1. finding\\n')\n"
+  )
+
+  const { result, writes } = run(dir)
+  assert.equal(result.status, 0, result.stderr)
+
+  const ru = writes.find((write) => write.body.startsWith(LANGUAGES.ru.marker))
+  assert.ok(ru.body.indexOf('### Резюме') < ru.body.indexOf('### Initial review'), ru.body)
+  assert.ok(ru.body.includes('PR решает задачу наполовину'))
+  assert.ok(ru.body.includes('1. находка'))
+  assert.ok(!ru.body.includes('part:'), 'part markers are not published')
+
+  const en = writes.find((write) => write.body.startsWith(LANGUAGES.en.marker))
+  assert.ok(en.body.indexOf('### Summary') < en.body.indexOf('### Initial review'), en.body)
+  assert.ok(en.body.includes('PR implements half of the task'))
+})

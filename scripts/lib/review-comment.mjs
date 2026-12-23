@@ -95,10 +95,19 @@ export function unlinkFindingNumbers(text) {
   return text.replace(FINDING_NUMBER, '$1$2$3')
 }
 
-export function renderInitial(language, { timestamp, sha, review }) {
+export function renderInitial(language, { timestamp, sha, summary = null, review }) {
+  const summaryBlock = summary ? [`### ${language.summaryTitle} — \`${sha}\``, '', summary, ''] : []
   const render = (text) =>
-    [language.marker, language.title, '', `### Initial review — ${timestamp} — \`${sha}\``, '', text].join('\n')
-  return fitToLimit(render, review, language.truncated)
+    [
+      language.marker,
+      language.title,
+      '',
+      ...summaryBlock,
+      `### Initial review — ${timestamp} — \`${sha}\``,
+      '',
+      text,
+    ].join('\n')
+  return unlinkFindingNumbers(fitToLimit(render, review, language.truncated))
 }
 
 export function renderUpdate(language, { previousBody, timestamp, sha, summary, update, keep }) {
@@ -139,6 +148,12 @@ export function renderUpdate(language, { previousBody, timestamp, sha, summary, 
     kept: history.total - history.dropped,
     total: history.total,
   }
+}
+
+export function splitInitial(text) {
+  const parts = splitTagged(text, 'part')
+  if (parts.size === 0) return { summary: null, review: text }
+  return { summary: parts.get('summary') ?? null, review: parts.get('review') ?? '' }
 }
 
 export function splitUpdate(text) {

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { GITHUB_COMMENT_MAX } from '../scripts/lib/gh-comment.mjs'
-import { LANGUAGES, renderUpdate, splitTagged, splitUpdate } from '../scripts/lib/review-comment.mjs'
+import { LANGUAGES, renderInitial, renderUpdate, splitInitial, splitTagged, splitUpdate } from '../scripts/lib/review-comment.mjs'
 
 const ru = LANGUAGES.ru
 
@@ -173,4 +173,56 @@ test('references that are not finding numbers keep their "#"', () => {
   assert.ok(body.includes('PR #20'))
   assert.ok(body.includes('`color: #333`'))
   assert.ok(body.includes('issue #12'))
+})
+
+test('splitInitial returns summary and review from part markers', () => {
+  assert.deepEqual(splitInitial('<!-- part:summary -->\nPR fully solves the task\n<!-- part:review -->\n## Medium\n\n1. one'), {
+    summary: 'PR fully solves the task',
+    review: '## Medium\n\n1. one',
+  })
+})
+
+test('splitInitial without markers keeps the text as review and reports no summary', () => {
+  assert.deepEqual(splitInitial('## Medium'), { summary: null, review: '## Medium' })
+})
+
+test('initial review shows the summary above the review, and the next update replaces it', () => {
+  const initial = renderInitial(ru, {
+    timestamp: '2026-12-01T09:45:32Z',
+    sha: '43c0fb3',
+    summary: 'PR implements half of the task',
+    review: '## Medium\n\n1. finding one',
+  })
+  assert.ok(at(initial, '### Резюме — `43c0fb3`') < at(initial, '### Initial review — 2026-12-01T09:45:32Z'))
+  assert.ok(at(initial, 'PR implements half of the task') < at(initial, '### Initial review'))
+
+  const body = renderUpdate(ru, {
+    previousBody: initial,
+    timestamp: '2026-12-01T10:00:00Z',
+    sha: 'eb7cb04',
+    summary: 'PR fully solves the task, all found bugs are closed',
+    update: '- ✅ FIXED 1 — done',
+    keep: 2,
+  }).body
+  assert.equal(body.split('### Резюме').length - 1, 1, 'one summary block')
+  assert.ok(!body.includes('PR implements half of the task'), 'the old summary is replaced')
+  assert.ok(at(body, 'PR fully solves the task') < at(body, '### Initial review'))
+  assert.ok(body.includes('1. finding one'))
+})
+
+test('initial review without a summary renders the review alone', () => {
+  const body = renderInitial(ru, { timestamp: '2026-12-01T09:45:32Z', sha: '43c0fb3', summary: null, review: 'text' })
+  assert.ok(!body.includes('### Резюме'))
+  assert.ok(body.includes('text'))
+})
+
+test('initial review summary writes finding numbers without "#" too', () => {
+  const body = renderInitial(ru, {
+    timestamp: '2026-12-01T09:45:32Z',
+    sha: '43c0fb3',
+    summary: '**PR implements the task, but bugs remain: 1 Medium.**\n- Medium #2 — forms',
+    review: 'see PR #20',
+  })
+  assert.ok(body.includes('- Medium 2 — forms'), body)
+  assert.ok(body.includes('PR #20'))
 })
