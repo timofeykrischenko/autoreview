@@ -58,3 +58,14 @@ test('summary prompt carries the previous review and this update and asks for th
   assert.ok(prompt.includes('eb7cb04'))
   assert.ok(/only the summary/i.test(prompt))
 })
+
+test('prompt tells the reviewer that Google Docs linked from CLAUDE.md are part of the standards', () => {
+  const prompt = buildPrompt({
+    ...base,
+    standardsContext: '## Project standards (CLAUDE.md)',
+    previousBody: null,
+    languages: [LANGUAGES.ru],
+  })
+  assert.ok(prompt.includes('CLAUDE.md (full text in prompt below) + Confluence pages and Google Docs linked from it'))
+  assert.ok(prompt.includes('Project standards (CLAUDE.md + linked Confluence pages and Google Docs):'))
+})

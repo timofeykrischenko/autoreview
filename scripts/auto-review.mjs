@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { findComment, writeComment } from './lib/gh-comment.mjs'
-import { gatherClaudeStandardsContext, resolveConfig, truncateText } from './lib/jira-context.mjs'
+import { describeStandards, gatherClaudeStandardsContext, resolveConfig, truncateText } from './lib/jira-context.mjs'
 import { resolveTaskContext } from './lib/task-context.mjs'
 import { claudeEnv } from './lib/claude-env.mjs'
 import { renderInitial, renderUpdate, resolveLanguages, splitTagged, splitUpdate } from './lib/review-comment.mjs'
@@ -138,9 +138,7 @@ async function resolveStandardsContext(config) {
     console.log('[auto-review] standards: CLAUDE.md not found — skipping')
     return null
   }
-  console.log(
-    `[auto-review] standards: CLAUDE.md + ${result.fetchedPageIds.length} Confluence page(s)`
-  )
+  console.log(describeStandards(result))
   return result
 }
 

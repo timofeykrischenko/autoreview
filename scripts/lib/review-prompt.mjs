@@ -1,9 +1,9 @@
 import { tagLine } from './review-comment.mjs'
 
 const BASE_CONVENTIONS = [
-  '- Entry point: CLAUDE.md (full text in prompt below) + Confluence pages linked from it.',
+  '- Entry point: CLAUDE.md (full text in prompt below) + Confluence pages and Google Docs linked from it.',
   '- Task context below may add the Jira or Linear task with its Confluence pages or Google Docs.',
-  '- On conflict, Confluence (and ADRs) override repo docs.',
+  '- On conflict, Confluence pages, Google Docs linked from CLAUDE.md (and ADRs) override repo docs.',
 ]
 
 export function parseNotes(text = '') {
@@ -30,7 +30,7 @@ function languageLines(languages, subject) {
 
 function standardsContextBlock(standardsContext) {
   if (!standardsContext) return []
-  return ['Project standards (CLAUDE.md + linked Confluence pages):', '', standardsContext, '', '---', '']
+  return ['Project standards (CLAUDE.md + linked Confluence pages and Google Docs):', '', standardsContext, '', '---', '']
 }
 
 function taskContextBlock(taskContext) {

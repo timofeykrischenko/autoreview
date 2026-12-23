@@ -1,4 +1,5 @@
 import { readFile as fsReadFile } from 'node:fs/promises'
+import { extractGoogleLinks, gatherGoogleSpecs } from './google-docs.mjs'
 import process from 'node:process'
 
 const DEFAULT_BASE_URL = 'https://535media.atlassian.net'
@@ -132,6 +133,14 @@ export function formatJiraContext({ task, parents = [], specs = [] }) {
     lines.push('')
   }
 
+  for (const spec of googleSpecs) {
+    lines.push(`### Standard (Google Doc): ${spec.title || spec.url || ''}`.trimEnd())
+    if (spec.url) lines.push(`<${spec.url}>`)
+    lines.push('')
+    lines.push(spec.text?.trim() || '_(empty document)_')
+    lines.push('')
+  }
+
   return lines.join('\n').trim()
 }
 
@@ -163,7 +172,7 @@ export function demoteMarkdownHeadings(text, by = 1) {
     .join('\n')
 }
 
-export function formatStandardsContext({ claudePath = 'CLAUDE.md', claudeText, specs = [] }) {
+export function formatStandardsContext({ claudePath = 'CLAUDE.md', claudeText, specs = [], googleSpecs = [] }) {
   const lines = ['## Project standards (CLAUDE.md)', '']
 
   if (claudePath) {
@@ -180,6 +189,14 @@ export function formatStandardsContext({ claudePath = 'CLAUDE.md', claudeText, s
     if (spec.url) lines.push(`<${spec.url}>`)
     lines.push('')
     lines.push(spec.text?.trim() || '_(empty page)_')
+    lines.push('')
+  }
+
+  for (const spec of googleSpecs) {
+    lines.push(`### Standard (Google Doc): ${spec.title || spec.url || ''}`.trimEnd())
+    if (spec.url) lines.push(`<${spec.url}>`)
+    lines.push('')
+    lines.push(spec.text?.trim() || '_(empty document)_')
     lines.push('')
   }
 
@@ -316,6 +333,8 @@ export async function gatherClaudeStandardsContext({
   contributingPath = 'CONTRIBUTING.md',
   config,
   readFile = fsReadFile,
+  saKey = process.env.GOOGLE_SA_KEY,
+  fetchImpl = fetch,
   log = () => {},
 }) {
   let claudeText
@@ -353,11 +372,22 @@ export async function gatherClaudeStandardsContext({
     }
   }
 
+  const googleSpecs = extractGoogleLinks(`${claudeText}\n${contributingText}`).length
+    ? await gatherGoogleSpecs({ descriptions: [claudeText, contributingText], saKey, fetchImpl, log })
+    : []
+
   return {
-    markdown: formatStandardsContext({ claudePath, claudeText, specs }),
+    markdown: formatStandardsContext({ claudePath, claudeText, specs, googleSpecs }),
     fetchedPageIds: specs.map((spec) => spec.pageId),
+    googleDocs: googleSpecs.map((spec) => ({ id: spec.id, title: spec.title })),
     confluenceSpentChars,
   }
+}
+
+export function describeStandards({ fetchedPageIds = [], googleDocs = [] }) {
+  const base = `[auto-review] standards: CLAUDE.md + ${fetchedPageIds.length} Confluence page(s) + ${googleDocs.length} Google Doc(s)`
+  if (!googleDocs.length) return base
+  return `${base}: ${googleDocs.map((doc) => JSON.stringify(doc.title || doc.id)).join(', ')}`
 }
 
 export async function gatherJiraContext({
