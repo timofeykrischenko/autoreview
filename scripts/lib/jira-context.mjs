@@ -133,14 +133,6 @@ export function formatJiraContext({ task, parents = [], specs = [] }) {
     lines.push('')
   }
 
-  for (const spec of googleSpecs) {
-    lines.push(`### Standard (Google Doc): ${spec.title || spec.url || ''}`.trimEnd())
-    if (spec.url) lines.push(`<${spec.url}>`)
-    lines.push('')
-    lines.push(spec.text?.trim() || '_(empty document)_')
-    lines.push('')
-  }
-
   return lines.join('\n').trim()
 }
 
@@ -267,7 +259,7 @@ export async function fetchIssue(key, config) {
 
 export async function fetchConfluencePage(pageId, config) {
   const data = await atlassianGet(
-    `/wiki/rest/api/content/${encodeURIComponent(pageId)}?expand=body.view`,
+    `/wiki/api/v2/pages/${encodeURIComponent(pageId)}?body-format=view`,
     config
   )
   const base = data._links?.base || `${config.baseUrl}/wiki`
