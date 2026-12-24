@@ -55,3 +55,32 @@ test('Jira task stays in the context when its Confluence page cannot be fetched'
   assert.equal(logs.length, 1)
   assert.match(logs[0], new RegExp(`failed to fetch page ${PAGE_ID}: .*HTTP 410`))
 })
+
+const specOfLength = (length) => ({
+  '/rest/api/3/issue/DFUSION-1': () => issue,
+  [`/wiki/api/v2/pages/${PAGE_ID}`]: () => ({
+    title: 'Spec',
+    body: { view: { value: `<p>${'x'.repeat(length - 'LAST'.length)}LAST</p>` } },
+  }),
+})
+
+test('a 100000-character spec reaches the reviewer whole', async (t) => {
+  fakeAtlassian(t, specOfLength(100000))
+  const logs = []
+
+  const markdown = await gatherJiraContext({ issueKey: 'DFUSION-1', config, log: (line) => logs.push(line) })
+
+  assert.ok(markdown.includes('xLAST'))
+  assert.doesNotMatch(markdown, /\[truncated/)
+  assert.deepEqual(logs, [])
+})
+
+test('a spec over the page limit is cut and the log says by how much', async (t) => {
+  fakeAtlassian(t, specOfLength(100001))
+  const logs = []
+
+  const markdown = await gatherJiraContext({ issueKey: 'DFUSION-1', config, log: (line) => logs.push(line) })
+
+  assert.match(markdown, /\[truncated, 1 more chars\]/)
+  assert.deepEqual(logs, [`[confluence] page ${PAGE_ID} cut to 100000 of 100001 chars`])
+})

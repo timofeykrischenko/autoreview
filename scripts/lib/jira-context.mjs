@@ -6,7 +6,7 @@ const DEFAULT_BASE_URL = 'https://535media.atlassian.net'
 
 export const DEFAULT_LIMITS = {
   maxConfluencePages: 30,
-  maxPageChars: 20000,
+  maxPageChars: 100000,
   maxFieldChars: 10000,
   maxTotalChars: 300000,
 }
@@ -289,6 +289,9 @@ export async function fetchConfluenceSpecsForLinks(
     try {
       const page = await fetchConfluencePage(link.pageId, config)
       const text = truncateText(page.text, limits.maxPageChars)
+      if (text !== page.text) {
+        log(`[confluence] page ${link.pageId} cut to ${limits.maxPageChars} of ${page.text.length} chars`)
+      }
       if (
         limits.maxTotalChars > 0 &&
         specs.length > 0 &&
