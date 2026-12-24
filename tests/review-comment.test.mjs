@@ -306,3 +306,16 @@ test('severity icons go in front of findings and section headings, once', () => 
   }
   assert.ok(!body.includes('🟠 🟠'))
 })
+
+test('labelled finding numbers get the severity icon and lose their "#"', () => {
+  const body = renderInitial(ru, {
+    timestamp: '2026-12-01T09:45:32Z',
+    sha: '43c0fb3',
+    summary: '- High, п. 2 — alias\n- Medium, item #3 — forms\n- 🔁 REOPENED #4 — scope',
+    review: 'text',
+  })
+
+  for (const text of ['- 🔴 High, п. 2 — alias', '- 🟠 Medium, item 3 — forms', '- 🔁 REOPENED 4 — scope']) {
+    assert.ok(body.includes(text), `${text} in\n${body}`)
+  }
+})

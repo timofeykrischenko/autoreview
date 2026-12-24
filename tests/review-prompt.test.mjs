@@ -142,3 +142,28 @@ test('the closed-findings line is written in the language of each summary', () =
   assert.ok(ruSummary.includes('`✅ Закрыты: 1, 3–10` in Russian'), ruSummary)
   assert.ok(!ruSummary.includes('✅ Closed:'), ruSummary)
 })
+
+const statefulPrompts = (languages) => [
+  buildPrompt({ ...base, previousBody: 'previous review', languages }),
+  buildSummaryPrompt({ language: languages[0], previousBody: 'previous', update: 'update', sha: 'eb7cb04' }),
+]
+
+test('a regression keeps its original finding number instead of becoming a new finding', () => {
+  for (const prompt of statefulPrompts([LANGUAGES.ru])) {
+    assert.ok(prompt.includes('🔁 REOPENED'), prompt)
+    assert.ok(prompt.includes('under its ORIGINAL number'), prompt)
+    assert.ok(prompt.includes('the same defect under two numbers'), prompt)
+    assert.doesNotMatch(prompt, /report (it|those) as 🆕 New/)
+  }
+})
+
+test('every prompt labels the finding number, so it does not read as a count of findings', () => {
+  const initial = buildPrompt({ ...base, previousBody: null, languages: [LANGUAGES.ru] })
+  for (const prompt of [initial, ...statefulPrompts([LANGUAGES.ru])]) {
+    assert.ok(prompt.includes('`🔴 High, п. 2 — …`'), prompt)
+    assert.ok(!prompt.includes('`Medium 2 — …`'), prompt)
+  }
+  const bilingual = buildPrompt({ ...base, previousBody: 'previous review', languages: [LANGUAGES.ru, LANGUAGES.en] })
+  assert.ok(bilingual.includes('`🔴 High, п. 2 — …` in Russian'), bilingual)
+  assert.ok(bilingual.includes('`🔴 High, item 2 — …` in English'), bilingual)
+})

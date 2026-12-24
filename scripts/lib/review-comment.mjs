@@ -8,6 +8,7 @@ export const LANGUAGES = {
     title: '## 🤖 Claude auto-review',
     summaryTitle: 'Резюме',
     closedLabel: 'Закрыты',
+    findingLabel: 'п.',
     historyLabel: (kept, history) =>
       history.dropped > 0
         ? `Предыдущие обновления: последние ${kept} из ${history.total}`
@@ -21,6 +22,7 @@ export const LANGUAGES = {
     title: '## 🤖 Claude auto-review (English)',
     summaryTitle: 'Summary',
     closedLabel: 'Closed',
+    findingLabel: 'item',
     historyLabel: (kept, history) =>
       history.dropped > 0
         ? `Previous updates: the last ${kept} of ${history.total}`
@@ -96,7 +98,7 @@ export function foldPreviousSections(previousBody) {
 }
 
 const FINDING_NUMBER =
-  /(FIXED|PARTIAL|Critical|High|Medium|Minor|Major|Low|Критич\p{L}*|Высок\p{L}*|Средн\p{L}*|Минор\p{L}*|Низк\p{L}*)(\s+)#(\d+)\b/gu
+  /(FIXED|PARTIAL|REOPENED|Critical|High|Medium|Minor|Major|Low|Критич\p{L}*|Высок\p{L}*|Средн\p{L}*|Минор\p{L}*|Низк\p{L}*)(\s+|,\s+(?:п\.|item)\s+)#(\d+)\b/gu
 
 export function unlinkFindingNumbers(text) {
   return text.replace(FINDING_NUMBER, '$1$2$3')
@@ -104,7 +106,7 @@ export function unlinkFindingNumbers(text) {
 
 const SEVERITY_ICONS = { Critical: '🛑', High: '🔴', Medium: '🟠', Minor: '🔵' }
 const SEVERITY_AT_LINE_START =
-  /^(#{2,4}[ \t]+|[ \t]*(?:[-*][ \t]+)?(?:\*\*)?)(Critical|High|Medium|Minor)(?=[ \t]+\d|[ \t]*$|\*\*)/gm
+  /^(#{2,4}[ \t]+|[ \t]*(?:[-*][ \t]+)?(?:\*\*)?)(Critical|High|Medium|Minor)(?=[ \t]+\d|,[ \t]+(?:п\.|item)[ \t]|[ \t]*$|\*\*)/gm
 
 export function addSeverityIcons(text) {
   return text.replace(SEVERITY_AT_LINE_START, (_, prefix, severity) => `${prefix}${SEVERITY_ICONS[severity]} ${severity}`)

@@ -13,11 +13,17 @@ const VERDICT_LINES = [
 ]
 
 const ICON_LINE =
-  'Put the severity icon in front of every finding and every finding line: 🛑 Critical, 🔴 High, 🟠 Medium, 🔵 Minor. Status icons stay as they are: ✅ FIXED, 🟡 PARTIAL, 🆕 New.'
+  'Put the severity icon in front of every finding and every finding line: 🛑 Critical, 🔴 High, 🟠 Medium, 🔵 Minor. Status icons stay as they are: ✅ FIXED, 🟡 PARTIAL, 🔁 REOPENED, 🆕 New.'
+
+const numberLine = (languages) =>
+  `Write finding numbers without "#" (GitHub turns #N into a link to PR N) and label them, so a number never reads as a count: ${languages
+    .map((language) => `\`🔴 High, ${language.findingLabel} 2 — …\` in ${language.name}`)
+    .join(', ')}. After a status the bare number is enough: \`✅ FIXED 1 — …\`.`
 
 const stateLines = (languages) => [
   'The previous SUMMARY is the state of record: it lists what is still open and what is closed, even when the updates that closed them are no longer in the comment.',
-  'A finding the previous SUMMARY lists as closed stays closed. Reopen it only when the diff shows the bug again, and report it as 🆕 New with the reason.',
+  'A finding the previous SUMMARY lists as closed stays closed. Reopen it only when the diff shows the bug again: report it as 🔁 REOPENED under its ORIGINAL number with the reason, and take that number off the closed list.',
+  'A number belongs to one defect for the whole life of the PR. If the previous review lists the same defect under two numbers, keep the lowest one everywhere and stop using the other. 🆕 New and the next free number are only for defects never reported before.',
   `Last line of the SUMMARY: ✅ and the numbers of every closed finding, earlier ones included, in the language of that SUMMARY: ${languages
     .map((language) => `\`✅ ${language.closedLabel}: 1, 3–10\` in ${language.name}`)
     .join(', ')}. Omit the line when nothing is closed yet.`,
@@ -77,7 +83,7 @@ export function buildPrompt({ previousBody, standardsContext, taskContext, langu
       ...initialSkeleton(languages).map((line) => `    ${line}`),
       ...VERDICT_LINES.map((line) => `- ${line}`),
       '- After the verdict line, the SUMMARY lists the findings in one line each: severity, finding number, short title. Under 15 lines.',
-      '- Write finding numbers without "#": `Medium 2 — …`. GitHub turns #N into a link to PR N.',
+      `- ${numberLine(languages)}`,
       `- ${ICON_LINE}`,
       '- Pure markdown. No preamble, no "Here is your review" sentences.',
       '- Sections: Critical, High, Medium, Minor (omit sections with no findings).',
@@ -106,19 +112,20 @@ export function buildPrompt({ previousBody, standardsContext, taskContext, langu
     '3. In the UPDATE, report a status bullet ONLY for items whose state changed in this commit:',
     '   - ✅ FIXED — short note on what changed',
     '   - 🟡 PARTIAL — partial fix, what is missing',
-    '   - Write finding numbers without "#": `✅ FIXED 1 — …`, `Medium 2 — …`. GitHub turns #N into a link to PR N.',
-    '4. An item already marked ✅ FIXED in an earlier section stays fixed: never repeat it. Regressions are the exception — report those as 🆕 New.',
+    '   - 🔁 REOPENED — an earlier fixed item is broken again, under its original number, what broke it',
+    `   - ${numberLine(languages)}`,
+    '4. An item already marked ✅ FIXED in an earlier section stays fixed: never repeat it. Regressions are the exception — report those as 🔁 REOPENED.',
     '5. List newly introduced issues in the UPDATE under "🆕 New" with file path and line.',
     '6. Keep the UPDATE under 20 lines. Nothing changed and nothing new? Then a single line saying so is the correct UPDATE.',
     '7. Write the SUMMARY: the state of the whole PR at this commit, built from the previous review and this iteration.',
     ...VERDICT_LINES.map((line) => `   - ${line}`),
-    '   - One line per finding that is still open, PARTIAL included: severity, finding number, short title, file path.',
+    '   - One line per finding that is still open, PARTIAL and REOPENED included: severity, finding number, short title, file path.',
     '   - One more line for task requirements from the task context that the PR still does not meet, if any.',
     '   - Nothing open? After the verdict, a single line saying the PR has no open findings.',
     '   - Under 15 lines. Do not re-describe the findings, they are already written in the previous review.',
     ...stateLines(languages).map((line) => `   - ${line}`),
     `   - ${ICON_LINE}`,
-    '   - Write finding numbers without "#": `✅ FIXED 1 — …`, `Medium 2 — …`. GitHub turns #N into a link to PR N.',
+    `   - ${numberLine(languages)}`,
     '8. Output exactly this structure, every marker alone on its own line, nothing else on it:',
     ...followUpSkeleton(languages).map((line) => `    ${line}`),
     '   Start the output with the first marker. Never skip the SUMMARY, even when the UPDATE is a single line.',
@@ -169,13 +176,13 @@ export function buildSummaryPrompt({ language, previousBody, update, sha }) {
     '',
     'The summary is the state of the whole PR at this commit:',
     ...VERDICT_LINES.map((line) => `- ${line}`),
-    '- One line per finding that is still open, PARTIAL included: severity, finding number, short title, file path.',
+    '- One line per finding that is still open, PARTIAL and REOPENED included: severity, finding number, short title, file path.',
     '- One more line for task requirements the previous review says the PR does not meet, if any are still unmet.',
     '- Nothing open? After the verdict, a single line saying the PR has no open findings.',
     '- Under 15 lines, pure markdown, no headings, no preamble, no markers.',
     ...stateLines([language]).map((line) => `- ${line}`),
     `- ${ICON_LINE}`,
-    '- Write finding numbers without "#": `✅ FIXED 1 — …`, `Medium 2 — …`. GitHub turns #N into a link to PR N.',
+    `- ${numberLine([language])}`,
     '- Keep code identifiers, file paths and CLI commands verbatim.',
   ].join('\n')
 }
